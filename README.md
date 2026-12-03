@@ -108,6 +108,24 @@ Requirements: Node.js 22.18 or newer and npm.
 
 The API uses Prisma ORM with Neon's `@prisma/adapter-neon` driver adapter. Prisma Client is generated into the ignored `generated/` directory. Set `DATABASE_URL` to the Neon pooled connection string for application requests; `DIRECT_URL` is used by Prisma CLI migrations when configured. The `.env.example` file documents the expected format. The local `.env` file is ignored by Git; do not commit connection strings or `JWT_SECRET`.
 
+## Frontend setup
+
+The React client lives in `client/` and uses Vite with Tailwind CSS.
+
+```sh
+cd client
+npm install
+npm run dev
+```
+
+Vite serves the client at `http://localhost:5173`. Run the backend separately from the repository root with `npm run dev`; the API defaults to `http://localhost:3000` and allows the Vite origin by default. The client uses `credentials: 'include'` for the backend's HTTP-only JWT cookie. Copy `client/.env.example` to `client/.env` to set `VITE_API_URL` if the API uses a different address.
+
+The sign-in and account creation form call `POST /api/auth/login` and `POST /api/auth/register`. On startup the client calls `GET /api/auth/me` to restore a session, and sign-out calls `POST /api/auth/logout`.
+
+### Brand assets
+
+Client assets live in `client/public/assets/`. The project includes an original Death Scan mark and favicon, a dark cover image credited to Mahdi Bafande on Unsplash, and the Cinzel variable font with its SIL Open Font License. See `client/public/assets/ASSET_SOURCES.md` for sources and license details.
+
 ### Database schema
 
 The initial Prisma schema defines:
@@ -131,4 +149,4 @@ Use `npm run db:migrate` while developing and `npm run db:deploy` to apply check
 
 ## Current status
 
-Early setup stage. Express API, Prisma ORM, Neon adapter, email/password authentication, and an initial manhwa/free-premium schema are present. Frontend, payment processing, API entitlement checks, and content source still need to be built or selected.
+Early setup stage. Express API, Prisma ORM, Neon adapter, email/password authentication, and a React/Tailwind client starter are present. Catalogue screens, payment processing, API entitlement checks, and content source still need to be built or selected.
