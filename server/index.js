@@ -5,6 +5,9 @@ import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import { checkDatabaseConnection, disconnectPrisma } from './db.js';
 import authRoutes from './routes/auth.routes.js';
+import catalogRoutes from './routes/catalog.routes.js';
+import userRoutes from './routes/user.routes.js';
+import adminRoutes from './routes/admin.routes.js';
 import { errorHandler } from './middleware/error-handler.js';
 import { getJwtSecret } from './utils/session-jwt.js';
 
@@ -29,6 +32,9 @@ app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
 
 app.use('/api/auth', authRoutes);
+app.use('/api/admin', adminRoutes);
+app.use('/api/me', userRoutes);
+app.use('/api', catalogRoutes);
 
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok' });

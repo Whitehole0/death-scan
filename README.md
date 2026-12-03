@@ -108,6 +108,8 @@ Requirements: Node.js 22.18 or newer and npm.
 
 The API uses Prisma ORM with Neon's `@prisma/adapter-neon` driver adapter. Prisma Client is generated into the ignored `generated/` directory. Set `DATABASE_URL` to the Neon pooled connection string for application requests; `DIRECT_URL` is used by Prisma CLI migrations when configured. The `.env.example` file documents the expected format. The local `.env` file is ignored by Git; do not commit connection strings or `JWT_SECRET`.
 
+To populate a development database with clearly labeled fictional catalogue entries, run `npm run db:seed:demo`. It creates demo genres, three demo series, and sample chapter records with the repository's existing local image as placeholder page art. This is intended only to preview the app; replace it with content you have permission to publish.
+
 ## Frontend setup
 
 The React client lives in `client/` and uses Vite with Tailwind CSS.
@@ -120,7 +122,17 @@ npm run dev
 
 Vite serves the client at `http://localhost:5173`. Run the backend separately from the repository root with `npm run dev`; the API defaults to `http://localhost:3000` and allows the Vite origin by default. The client uses `credentials: 'include'` for the backend's HTTP-only JWT cookie. Copy `client/.env.example` to `client/.env` to set `VITE_API_URL` if the API uses a different address.
 
-The sign-in and account creation form call `POST /api/auth/login` and `POST /api/auth/register`. On startup the client calls `GET /api/auth/me` to restore a session, and sign-out calls `POST /api/auth/logout`.
+The client connects to the Express API using `VITE_API_URL` (defaults to `http://localhost:3000`) and sends the HTTP-only JWT session cookie with requests. It restores sessions with `GET /api/auth/me`; sign-in, registration, and sign-out use the existing auth endpoints.
+
+### Frontend features
+
+- Responsive discovery page with series search, genre/status filters, sorting, and pagination.
+- Series details, chapter listings, and a vertical image reader.
+- Guest access to free chapters and a premium access screen when the API returns `PREMIUM_REQUIRED`.
+- Account sign-in/registration, followed series, and saved reading progress.
+- Admin publishing studio for genres and series, chapter page URL entry, and publish/unpublish controls. The backend still enforces admin access.
+
+Payment checkout and subscription management are not implemented yet. Premium chapter access is enforced against current subscription records, but users cannot purchase a plan through this client yet. The admin chapter form accepts one public image URL per line; file upload and private signed image URLs still need to be built.
 
 ### Brand assets
 
@@ -135,18 +147,48 @@ The initial Prisma schema defines:
 - `MembershipPlan`, `Subscription`, and `PaymentWebhookEvent` for paid plans and provider webhook tracking.
 - `AccessTier` on each chapter to distinguish `FREE` from `PREMIUM` content.
 
-Free access is the default. Premium access should be granted only when a registered user's subscription is `ACTIVE` or `TRIALING` and its billing period is current. The schema stores provider references and webhook event IDs, never card details. Payment processing and API entitlement checks still need to be implemented.
+Free access is the default. Premium access should be granted only when a registered user's subscription is `ACTIVE` or `TRIALING` and its billing period is current. The schema stores provider references and webhook event IDs, never card details. Payment processing and entitlement checks for private image storage still need to be implemented.
 
 Use `npm run db:migrate` while developing and `npm run db:deploy` to apply checked-in migrations. If your Neon URL is pooled, use Neon's direct URL in `DIRECT_URL` for Prisma CLI migrations.
 
-## Suggested implementation phases
+### Catalogue and chapter API
 
-1. **Define the product:** choose a name, audience, authorized content source, and first-release features.
-2. **Build the frontend:** responsive home, browse/search, series details, and reader.
-3. **Extend the data model:** add migrations as new catalogue and account features are defined.
-4. **Add accounts and premium:** connect the frontend to authentication, then implement library/progress, payment checkout, verified webhooks, and server-side entitlement checks.
-5. **Polish and release:** accessibility, performance, error states, security, and deployment.
+- `GET /api/series` supports `q`, `genre`, `status`, `sort`, `page`, and `limit` query parameters.
+- `GET /api/genres` lists genres used by published series.
+- `GET /api/series/:slug` returns published series details and genre metadata.
+- `GET /api/series/:slug/chapters` returns a paginated list of published chapter metadata.
+- `GET /api/chapters/:chapterId` returns reader pages for a published chapter. Free chapters are public. Premium chapters require a registered user with an `ACTIVE` or `TRIALING` subscription whose billing period is current.
+
+The chapter endpoint checks access before returning page URLs. The current schema stores page URLs directly; production premium content should use private object storage and short-lived signed image URLs so previously issued image URLs cannot bypass later subscription checks. Admin publishing endpoints exist; private asset storage and file uploads are still to be built.
+
+### Personal library API
+
+All `/api/me` routes require the signed-in session cookie:
+
+- `GET /api/me/bookmarks?page=1&limit=20` lists the user's bookmarked published series.
+- `PUT /api/me/bookmarks/:seriesId` adds a bookmark; `DELETE` on the same path removes it.
+- `GET /api/me/progress?page=1&limit=20` lists recent chapter progress.
+- `PUT /api/me/progress/:chapterId` saves any combination of `lastPageNumber`, `scrollPercent` (0–100), and `isCompleted`.
+
+Progress writes validate that the chapter is published and that the requested page exists. Each user has one progress record per chapter, updated idempotently.
+
+### Admin publishing API
+
+All `/api/admin` routes require a signed-in account with the `ADMIN` role. Promote an existing registered account from the repository root with:
+
+```sh
+npm run admin:promote -- reader@example.com
+```
+
+The admin API supports listing/creating genres and series, editing series metadata/genres, publishing or unpublishing series, creating/editing chapter metadata and page URLs, and publishing or unpublishing chapters. A chapter must contain at least one page, and its series must be published before the chapter can be published. The current implementation accepts HTTP(S) page URLs; it does not upload image files. Only add content you have permission to publish.
+
+## Next implementation phases
+
+1. Choose a licensed content source and image-storage provider. Do not scrape or republish another site's scans without permission.
+2. Add secure image uploads/private storage and short-lived signed URLs for premium chapter pages.
+3. Select a payment provider; implement checkout, verified webhooks, and subscription management.
+4. Polish accessibility, performance, operational monitoring, security, and deployment.
 
 ## Current status
 
-Early setup stage. Express API, Prisma ORM, Neon adapter, email/password authentication, and a React/Tailwind client starter are present. Catalogue screens, payment processing, API entitlement checks, and content source still need to be built or selected.
+The project has an Express API, Prisma ORM with Neon, email/password authentication, public catalogue/chapter endpoints, bookmark/progress APIs, admin publishing endpoints, and a React/Tailwind client connected to those APIs. Premium entitlements are checked against active subscription records. Secure image storage, payment processing, and the authorized content source still need to be selected or built.
