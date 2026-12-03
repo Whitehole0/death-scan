@@ -6,3 +6,216 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum SeriesStatus {
+  ONGOING
+  COMPLETED
+  HIATUS
+  CANCELLED
+}
+
+enum AccessTier {
+  FREE
+  PREMIUM
+}
+
+enum BillingInterval {
+  MONTHLY
+  YEARLY
+}
+
+enum SubscriptionStatus {
+  INCOMPLETE
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  CANCELED
+  UNPAID
+  EXPIRED
+}
+
+enum WebhookStatus {
+  RECEIVED
+  PROCESSED
+  FAILED
+}
+
+model User {
+  id            String            @id @default(uuid()) @db.Uuid
+  email         String            @unique @db.VarChar(320)
+  passwordHash  String            @db.VarChar(255)
+  displayName   String?           @db.VarChar(80)
+  role          UserRole          @default(USER)
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+  bookmarks     Bookmark[]
+  progress      ReadingProgress[]
+  subscriptions Subscription[]
+  sessions      AuthSession[]
+
+  @@index([createdAt])
+}
+
+model AuthSession {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  tokenHash String   @unique @db.Char(64)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@index([expiresAt])
+}
+
+model Series {
+  id          String        @id @default(uuid()) @db.Uuid
+  slug        String        @unique @db.VarChar(180)
+  title       String        @db.VarChar(240)
+  altTitle    String?       @db.VarChar(240)
+  synopsis    String?       @db.Text
+  coverUrl    String?       @db.Text
+  author      String?       @db.VarChar(180)
+  artist      String?       @db.VarChar(180)
+  status      SeriesStatus  @default(ONGOING)
+  isPublished Boolean       @default(false)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  chapters    Chapter[]
+  genres      SeriesGenre[]
+  bookmarks   Bookmark[]
+
+  @@index([isPublished, createdAt])
+  @@index([status, isPublished])
+  @@index([title])
+}
+
+model Genre {
+  id     String        @id @default(uuid()) @db.Uuid
+  slug   String        @unique @db.VarChar(80)
+  name   String        @unique @db.VarChar(80)
+  series SeriesGenre[]
+}
+
+model SeriesGenre {
+  seriesId String @db.Uuid
+  genreId  String @db.Uuid
+  series   Series @relation(fields: [seriesId], references: [id], onDelete: Cascade)
+  genre    Genre  @relation(fields: [genreId], references: [id], onDelete: Cascade)
+
+  @@id([seriesId, genreId])
+  @@index([genreId])
+}
+
+model Chapter {
+  id          String            @id @default(uuid()) @db.Uuid
+  seriesId    String            @db.Uuid
+  number      Decimal           @db.Decimal(8, 2)
+  title       String?           @db.VarChar(240)
+  accessTier  AccessTier        @default(FREE)
+  isPublished Boolean           @default(false)
+  publishedAt DateTime?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  series      Series            @relation(fields: [seriesId], references: [id], onDelete: Cascade)
+  pages       ChapterPage[]
+  progress    ReadingProgress[]
+
+  @@unique([seriesId, number])
+  @@index([seriesId, isPublished, number])
+  @@index([accessTier, isPublished])
+}
+
+model ChapterPage {
+  id         String  @id @default(uuid()) @db.Uuid
+  chapterId  String  @db.Uuid
+  pageNumber Int
+  imageUrl   String  @db.Text
+  altText    String? @db.VarChar(240)
+  chapter    Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+
+  @@unique([chapterId, pageNumber])
+  @@index([chapterId, pageNumber])
+}
+
+model Bookmark {
+  userId    String   @db.Uuid
+  seriesId  String   @db.Uuid
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  series    Series   @relation(fields: [seriesId], references: [id], onDelete: Cascade)
+
+  @@id([userId, seriesId])
+  @@index([userId, createdAt])
+}
+
+model ReadingProgress {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @db.Uuid
+  chapterId      String   @db.Uuid
+  lastPageNumber Int?
+  scrollPercent  Decimal? @db.Decimal(5, 2)
+  isCompleted    Boolean  @default(false)
+  updatedAt      DateTime @updatedAt
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chapter        Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, chapterId])
+  @@index([userId, updatedAt])
+}
+
+model MembershipPlan {
+  id              String          @id @default(uuid()) @db.Uuid
+  code            String          @unique @db.VarChar(80)
+  name            String          @db.VarChar(120)
+  description     String?         @db.Text
+  price           Decimal         @db.Decimal(10, 2)
+  currency        String          @db.Char(3)
+  billingInterval BillingInterval
+  paymentProvider String?         @db.VarChar(80)
+  providerPriceId String?         @unique @db.VarChar(255)
+  isActive        Boolean         @default(true)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  subscriptions   Subscription[]
+
+  @@index([isActive, price])
+}
+
+model Subscription {
+  id                     String             @id @default(uuid()) @db.Uuid
+  userId                 String             @db.Uuid
+  planId                 String             @db.Uuid
+  paymentProvider        String             @db.VarChar(80)
+  providerCustomerId     String?            @db.VarChar(255)
+  providerSubscriptionId String?            @db.VarChar(255)
+  status                 SubscriptionStatus @default(INCOMPLETE)
+  currentPeriodStart     DateTime?
+  currentPeriodEnd       DateTime?
+  cancelAtPeriodEnd      Boolean            @default(false)
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
+  user                   User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan                   MembershipPlan     @relation(fields: [planId], references: [id], onDelete: Restrict)
+
+  @@unique([paymentProvider, providerSubscriptionId])
+  @@index([userId, status, currentPeriodEnd])
+}
+
+model PaymentWebhookEvent {
+  id              String        @id @default(uuid()) @db.Uuid
+  paymentProvider String        @db.VarChar(80)
+  providerEventId String        @db.VarChar(255)
+  eventType       String        @db.VarChar(160)
+  status          WebhookStatus @default(RECEIVED)
+  receivedAt      DateTime      @default(now())
+  processedAt     DateTime?
+
+  @@unique([paymentProvider, providerEventId])
+  @@index([status, receivedAt])
+}

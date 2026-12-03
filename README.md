@@ -48,9 +48,20 @@ A web app for discovering and reading manhwa, with a clean catalogue and a focus
 - Users can optionally register and sign in to save bookmarks, reading history, progress, and preferences across devices.
 - Account creation should be encouraged only when a feature needs a persistent personal library.
 
+The API authentication endpoints are:
+
+- `POST /api/auth/register` — create an account and sign in.
+- `POST /api/auth/login` — sign in with email and password.
+- `POST /api/auth/logout` — revoke the current session.
+- `GET /api/auth/me` — return the signed-in account.
+
+Successful registration and login set an HTTP-only cookie containing an HS256-signed JWT. Browser clients must send requests with credentials enabled. Tokens have an expiry and are checked against a hashed session record in Neon, so logout revokes them immediately. Passwords are hashed, registration/login requests are rate limited, and the signing secret must be configured as `JWT_SECRET` (at least 32 bytes). Configure the allowed frontend origin with `FRONTEND_ORIGIN`.
+
 ### 6. Premium membership
 
 - Paid membership unlocks chapters or features marked as premium.
+- Each chapter is marked `FREE` or `PREMIUM`. A visitor or a registered user without an eligible subscription can read free chapters.
+- Premium access is derived from a user's subscription status and billing period; there is no trusted `isPremium` flag on the user account.
 - The backend must verify membership and entitlement on every protected API request; hiding a button in the frontend is not access control.
 - Payment processing should use a provider-hosted checkout and verified payment webhooks. The app should store a provider customer/subscription reference and entitlement status, never raw card details.
 - Decide whether premium is a subscription, one-time purchase, or both before implementing billing. The payment provider is not selected yet.
@@ -82,7 +93,7 @@ The frontend can still use sample data while screens are being prototyped. Any r
 - Image storage or an authorized content delivery source, ideally delivered through a CDN.
 - Admin or content-management workflow to add and update series and chapters.
 
-The initial Express API, Prisma ORM, and Neon driver adapter are in place. The authentication method and payment provider are not selected yet. Choose them after deciding who supplies the content and how it is licensed. Never scrape or redistribute another site's catalogue or scans without permission.
+The initial Express API, Prisma ORM, Neon driver adapter, and email/password session authentication are in place. The payment provider is not selected yet. Choose it after deciding who supplies the content and how it is licensed. Never scrape or redistribute another site's catalogue or scans without permission.
 
 ## Backend setup
 
@@ -90,20 +101,34 @@ Requirements: Node.js 22.18 or newer and npm.
 
 1. Install dependencies with `npm install`.
 2. Add your Neon pooled connection string as `DATABASE_URL` in the root `.env` file. Add the direct connection as `DIRECT_URL` for Prisma migrations when available. The `.env` file is ignored by Git; do not commit database credentials.
-3. Generate Prisma Client with `npm run db:generate`.
-4. Start the API in development with `npm run dev`, or use `npm start` for a regular start.
-5. Check `http://localhost:3000/api/health` for API status and `http://localhost:3000/api/health/database` to verify the Neon connection.
+3. Set `JWT_SECRET` to a random secret with at least 32 bytes. Do not use the example value in production.
+4. Generate Prisma Client with `npm run db:generate`.
+5. Start the API in development with `npm run dev`, or use `npm start` for a regular start.
+6. Check `http://localhost:3000/api/health` for API status and `http://localhost:3000/api/health/database` to verify the Neon connection.
 
-The API uses Prisma ORM with Neon's `@prisma/adapter-neon` driver adapter. `prisma/schema.prisma` is the starting point for the data model, and Prisma Client is generated into the ignored `generated/` directory. The repository contains empty `DATABASE_URL` and `DIRECT_URL` placeholders for you to fill in. `.env.example` documents the expected format. Do not commit connection strings to the repository.
+The API uses Prisma ORM with Neon's `@prisma/adapter-neon` driver adapter. Prisma Client is generated into the ignored `generated/` directory. Set `DATABASE_URL` to the Neon pooled connection string for application requests; `DIRECT_URL` is used by Prisma CLI migrations when configured. The `.env.example` file documents the expected format. The local `.env` file is ignored by Git; do not commit connection strings or `JWT_SECRET`.
+
+### Database schema
+
+The initial Prisma schema defines:
+
+- `Series`, `Chapter`, `ChapterPage`, `Genre`, and `SeriesGenre` for the catalogue and reader.
+- `User`, `AuthSession`, `Bookmark`, and `ReadingProgress` for optional registered accounts, login sessions, and cross-device reading history. Guests do not need a user record.
+- `MembershipPlan`, `Subscription`, and `PaymentWebhookEvent` for paid plans and provider webhook tracking.
+- `AccessTier` on each chapter to distinguish `FREE` from `PREMIUM` content.
+
+Free access is the default. Premium access should be granted only when a registered user's subscription is `ACTIVE` or `TRIALING` and its billing period is current. The schema stores provider references and webhook event IDs, never card details. Payment processing and API entitlement checks still need to be implemented.
+
+Use `npm run db:migrate` while developing and `npm run db:deploy` to apply checked-in migrations. If your Neon URL is pooled, use Neon's direct URL in `DIRECT_URL` for Prisma CLI migrations.
 
 ## Suggested implementation phases
 
 1. **Define the product:** choose a name, audience, authorized content source, and first-release features.
 2. **Build the frontend:** responsive home, browse/search, series details, and reader.
-3. **Model the data:** add database migrations and catalogue/chapter tables.
-4. **Add accounts and premium:** implement authentication, library/progress, payment checkout, verified webhooks, and server-side entitlement checks.
+3. **Extend the data model:** add migrations as new catalogue and account features are defined.
+4. **Add accounts and premium:** connect the frontend to authentication, then implement library/progress, payment checkout, verified webhooks, and server-side entitlement checks.
 5. **Polish and release:** accessibility, performance, error states, security, and deployment.
 
 ## Current status
 
-Early setup stage. Express API, Prisma ORM, and Neon's Prisma adapter are present. The Prisma schema is ready for models; frontend, data schema, authentication, billing, and content source still need to be built or selected.
+Early setup stage. Express API, Prisma ORM, Neon adapter, email/password authentication, and an initial manhwa/free-premium schema are present. Frontend, payment processing, API entitlement checks, and content source still need to be built or selected.
